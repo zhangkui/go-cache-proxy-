@@ -192,8 +192,7 @@ func (p *Proxy) fetch(incoming *http.Request) (cache.Entry, bool, error) {
 	return entry, response.StatusCode >= 200 && response.StatusCode < 300 && p.cacheable(response.Header), nil
 }
 func (p *Proxy) ttl(header http.Header) time.Duration {
-	for _, directive := range strings.Split(header.Get("Cache-Control"), ",") {
-		directive = strings.TrimSpace(directive)
+	for _, directive := range cacheControlDirectives(header) {
 		if strings.HasPrefix(directive, "max-age=") {
 			if value, err := time.ParseDuration(strings.TrimPrefix(directive, "max-age=") + "s"); err == nil && value >= 0 {
 				return value
@@ -203,11 +202,24 @@ func (p *Proxy) ttl(header http.Header) time.Duration {
 	return p.defaultTTL
 }
 func (p *Proxy) cacheable(header http.Header) bool {
-	directives := strings.Split(header.Get("Cache-Control"), ",")
-	if len(directives) == 0 {
-		return true
+	for _, directive := range cacheControlDirectives(header) {
+		if directive == "no-store" {
+			return false
+		}
 	}
-	return strings.TrimSpace(strings.ToLower(directives[0])) != "no-store"
+	return true
+}
+func cacheControlDirectives(header http.Header) []string {
+	var directives []string
+	for _, value := range header.Values("Cache-Control") {
+		for _, directive := range strings.Split(value, ",") {
+			directive = strings.TrimSpace(strings.ToLower(directive))
+			if directive != "" {
+				directives = append(directives, directive)
+			}
+		}
+	}
+	return directives
 }
 func (p *Proxy) key(r *http.Request) string { return r.URL.EscapedPath() + "?" + r.URL.RawQuery }
 func writeEntry(w http.ResponseWriter, entry cache.Entry, state string) {
