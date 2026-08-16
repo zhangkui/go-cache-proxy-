@@ -25,10 +25,12 @@ func (g *flightGroup) Do(key string, fn func() (any, error)) (any, error, bool) 
 	call := &flightCall{done: make(chan struct{})}
 	g.calls[key] = call
 	g.mu.Unlock()
+	defer func() {
+		close(call.done)
+		g.mu.Lock()
+		delete(g.calls, key)
+		g.mu.Unlock()
+	}()
 	call.value, call.err = fn()
-	close(call.done)
-	g.mu.Lock()
-	delete(g.calls, key)
-	g.mu.Unlock()
 	return call.value, call.err, false
 }

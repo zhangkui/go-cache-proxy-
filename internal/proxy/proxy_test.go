@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -69,5 +70,47 @@ func TestManagementMethodRestrictions(t *testing.T) {
 	service.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "http://proxy.local/healthz", nil))
 	if response.Code != http.StatusMethodNotAllowed || response.Header().Get("Allow") != http.MethodGet {
 		t.Fatalf("unexpected method response: %d", response.Code)
+	}
+}
+
+type panicOnceTransport struct {
+	calls atomic.Int32
+}
+
+func (t *panicOnceTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	if t.calls.Add(1) == 1 {
+		panic("upstream transport failed")
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(bytes.NewBufferString("recovered")),
+	}, nil
+}
+
+func TestGetRecoversFlightAfterPanic(t *testing.T) {
+	service := newProxy(t, "http://example.test")
+	service.client = &http.Client{Transport: &panicOnceTransport{}}
+	handler := NewHandler(service)
+
+	first := httptest.NewRecorder()
+	handler.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "http://proxy.local/items?id=7", nil))
+	if first.Code != http.StatusInternalServerError {
+		t.Fatalf("first response = %d, want %d", first.Code, http.StatusInternalServerError)
+	}
+
+	second := httptest.NewRecorder()
+	completed := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(second, httptest.NewRequest(http.MethodGet, "http://proxy.local/items?id=7", nil))
+		close(completed)
+	}()
+	select {
+	case <-completed:
+	case <-time.After(time.Second):
+		t.Fatal("subsequent request remained blocked after a panic")
+	}
+	if second.Code != http.StatusOK || second.Body.String() != "recovered" {
+		t.Fatalf("second response = %d %q, want %d %q", second.Code, second.Body.String(), http.StatusOK, "recovered")
 	}
 }
