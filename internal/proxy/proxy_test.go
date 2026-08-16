@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -69,5 +70,45 @@ func TestManagementMethodRestrictions(t *testing.T) {
 	service.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "http://proxy.local/healthz", nil))
 	if response.Code != http.StatusMethodNotAllowed || response.Header().Get("Allow") != http.MethodGet {
 		t.Fatalf("unexpected method response: %d", response.Code)
+	}
+}
+
+func TestClientCancellationCancelsUpstreamRequest(t *testing.T) {
+	upstreamStarted := make(chan struct{})
+	upstreamCanceled := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(upstreamStarted)
+		<-r.Context().Done()
+		close(upstreamCanceled)
+	}))
+	defer upstream.Close()
+
+	service := newProxy(t, upstream.URL)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	request := httptest.NewRequest(http.MethodPost, "http://proxy.local/items", nil).WithContext(ctx)
+	response := httptest.NewRecorder()
+	completed := make(chan struct{})
+	go func() {
+		service.ServeHTTP(response, request)
+		close(completed)
+	}()
+
+	select {
+	case <-upstreamStarted:
+	case <-time.After(time.Second):
+		t.Fatal("upstream request did not start")
+	}
+	cancel()
+
+	select {
+	case <-upstreamCanceled:
+	case <-time.After(time.Second):
+		t.Fatal("upstream request was not canceled")
+	}
+	select {
+	case <-completed:
+	case <-time.After(time.Second):
+		t.Fatal("proxy request did not complete after cancellation")
 	}
 }
