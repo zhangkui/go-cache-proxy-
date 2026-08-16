@@ -174,7 +174,7 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request) {
 }
 func (p *Proxy) fetch(incoming *http.Request) (cache.Entry, bool, error) {
 	target := p.upstream.ResolveReference(&url.URL{Path: incoming.URL.Path, RawQuery: incoming.URL.RawQuery})
-	upstreamRequest, err := http.NewRequestWithContext(context.Background(), incoming.Method, target.String(), incoming.Body)
+	upstreamRequest, err := http.NewRequestWithContext(incoming.Context(), incoming.Method, target.String(), incoming.Body)
 	if err != nil {
 		return cache.Entry{}, false, err
 	}

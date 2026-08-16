@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -70,4 +71,46 @@ func TestManagementMethodRestrictions(t *testing.T) {
 	if response.Code != http.StatusMethodNotAllowed || response.Header().Get("Allow") != http.MethodGet {
 		t.Fatalf("unexpected method response: %d", response.Code)
 	}
+}
+func TestClientCancelAbortsUpstream(t *testing.T) {
+	started := make(chan struct{})
+	aborted := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		w.WriteHeader(http.StatusOK)
+		select {
+		case <-r.Context().Done():
+			close(aborted)
+		case <-time.After(5 * time.Second):
+		}
+	}))
+	defer upstream.Close()
+
+	service := newProxy(t, upstream.URL)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	request := httptest.NewRequest(http.MethodGet, "http://proxy.local/slow", nil).WithContext(ctx)
+
+	done := make(chan struct{})
+	go func() {
+		recorder := httptest.NewRecorder()
+		service.ServeHTTP(recorder, request)
+		close(done)
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("upstream request never started")
+	}
+	cancel()
+
+	select {
+	case <-aborted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("upstream was not aborted after client cancellation")
+	}
+	<-done
 }
