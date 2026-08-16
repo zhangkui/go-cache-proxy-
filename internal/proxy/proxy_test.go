@@ -44,6 +44,30 @@ func TestGetCachesUpstreamResponse(t *testing.T) {
 		t.Fatalf("upstream calls = %d, want 1", calls.Load())
 	}
 }
+func TestGetNoStoreWithOtherDirectivesIsNotCached(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Cache-Control", "max-age=60, no-store")
+		_, _ = w.Write([]byte("value"))
+	}))
+	defer upstream.Close()
+	service := newProxy(t, upstream.URL)
+	for index := 0; index < 2; index++ {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "http://proxy.local/items?id=7", nil)
+		service.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK || recorder.Body.String() != "value" {
+			t.Fatalf("unexpected response: %d %q", recorder.Code, recorder.Body.String())
+		}
+		if recorder.Header().Get("X-Cache") != "MISS" {
+			t.Fatalf("response %d served from cache: X-Cache=%q", index, recorder.Header().Get("X-Cache"))
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("upstream calls = %d, want 2 (no-store response must not be cached)", calls.Load())
+	}
+}
 func TestWarmPopulatesCache(t *testing.T) {
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); _, _ = w.Write([]byte("ready")) }))

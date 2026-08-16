@@ -203,11 +203,12 @@ func (p *Proxy) ttl(header http.Header) time.Duration {
 	return p.defaultTTL
 }
 func (p *Proxy) cacheable(header http.Header) bool {
-	directives := strings.Split(header.Get("Cache-Control"), ",")
-	if len(directives) == 0 {
-		return true
+	for _, directive := range strings.Split(header.Get("Cache-Control"), ",") {
+		if strings.TrimSpace(strings.ToLower(directive)) == "no-store" {
+			return false
+		}
 	}
-	return strings.TrimSpace(strings.ToLower(directives[0])) != "no-store"
+	return true
 }
 func (p *Proxy) key(r *http.Request) string { return r.URL.EscapedPath() + "?" + r.URL.RawQuery }
 func writeEntry(w http.ResponseWriter, entry cache.Entry, state string) {
