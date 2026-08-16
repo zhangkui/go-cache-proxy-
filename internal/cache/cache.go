@@ -90,7 +90,7 @@ func (c *Cache) Stats() Stats {
 func cloneEntry(entry Entry) Entry {
 	clone := Entry{StatusCode: entry.StatusCode, Header: make(map[string][]string, len(entry.Header)), Body: append([]byte(nil), entry.Body...), ExpiresAt: entry.ExpiresAt}
 	for key, values := range entry.Header {
-		clone.Header[key] = values
+		clone.Header[key] = append([]string(nil), values...)
 	}
 	return clone
 }

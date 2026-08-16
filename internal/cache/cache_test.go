@@ -18,9 +18,13 @@ func TestGetExpiresAndCopiesResponse(t *testing.T) {
 		t.Fatalf("unexpected entry: %#v, %v", got, ok)
 	}
 	got.Body[0] = 'X'
+	got.Header["Content-Type"][0] = "application/json"
 	again, ok := store.Get("one", now)
 	if !ok || string(again.Body) != "first" {
 		t.Fatal("stored body was modified through returned value")
+	}
+	if got := again.Header["Content-Type"][0]; got != "text/plain" {
+		t.Fatalf("stored header was modified through returned value: %q", got)
 	}
 	store.Set("expired", entry("old", now.Add(-time.Second)))
 	if _, ok := store.Get("expired", now); ok {
