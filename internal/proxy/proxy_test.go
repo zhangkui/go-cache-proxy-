@@ -44,6 +44,28 @@ func TestGetCachesUpstreamResponse(t *testing.T) {
 		t.Fatalf("upstream calls = %d, want 1", calls.Load())
 	}
 }
+func TestGetCachesEquivalentQueryParameterOrders(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = w.Write([]byte("value"))
+	}))
+	defer upstream.Close()
+	service := newProxy(t, upstream.URL)
+	for _, target := range []string{
+		"http://proxy.local/items?category=books&page=2",
+		"http://proxy.local/items?page=2&category=books",
+	} {
+		recorder := httptest.NewRecorder()
+		service.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
+		if recorder.Code != http.StatusOK || recorder.Body.String() != "value" {
+			t.Fatalf("unexpected response: %d %q", recorder.Code, recorder.Body.String())
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("upstream calls = %d, want 1", calls.Load())
+	}
+}
 func TestWarmPopulatesCache(t *testing.T) {
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); _, _ = w.Write([]byte("ready")) }))

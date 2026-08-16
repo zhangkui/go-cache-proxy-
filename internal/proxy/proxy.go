@@ -209,7 +209,9 @@ func (p *Proxy) cacheable(header http.Header) bool {
 	}
 	return strings.TrimSpace(strings.ToLower(directives[0])) != "no-store"
 }
-func (p *Proxy) key(r *http.Request) string { return r.URL.EscapedPath() + "?" + r.URL.RawQuery }
+func (p *Proxy) key(r *http.Request) string {
+	return r.URL.EscapedPath() + "?" + r.URL.Query().Encode()
+}
 func writeEntry(w http.ResponseWriter, entry cache.Entry, state string) {
 	for k, v := range entry.Header {
 		if forwardHeader(k) {
